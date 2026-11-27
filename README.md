@@ -140,6 +140,15 @@ store.Options.Secure = isProd
 gothic.Store = store
 ```
 
+### PKCE
+
+For providers that carry an OAuth `state` parameter, `gothic.GetAuthURL` generates a
+PKCE code verifier and adds an `S256` `code_challenge` to the authorization URL. The
+verifier is kept in the session under the returned state and removed after a successful
+callback (or after `gothic.PKCEVerifierTTL`). Providers that need the verifier during
+token exchange can implement `goth.CodeVerifierSession`; `openidConnect`, `zoom` and
+`fitbit` do this out of the box.
+
 ## Issues
 
 Issues always stand a significantly better chance of getting fixed if they are accompanied by a

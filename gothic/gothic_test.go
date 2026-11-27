@@ -88,10 +88,18 @@ func Test_BeginAuthHandler(t *testing.T) {
 		t.Fatalf("error unmarshalling faux Gothic session: %v", err)
 	}
 	au, _ := gothSession.GetAuthURL()
+	location := res.Header().Get("Location")
+	parsedLocation, err := url.Parse(location)
+	a.NoError(err)
+	parsedAuthURL, err := url.Parse(au)
+	a.NoError(err)
+	a.Equal(parsedAuthURL.Query().Get("state"), parsedLocation.Query().Get("state"))
+	a.NotEmpty(parsedLocation.Query().Get("code_challenge"))
+	a.Equal("S256", parsedLocation.Query().Get("code_challenge_method"))
 
 	a.Equal(http.StatusTemporaryRedirect, res.Code)
 	a.Contains(res.Body.String(),
-		fmt.Sprintf(`<a href="%s">Temporary Redirect</a>`, html.EscapeString(au)))
+		fmt.Sprintf(`<a href="%s">Temporary Redirect</a>`, html.EscapeString(location)))
 }
 
 func Test_GetAuthURL(t *testing.T) {

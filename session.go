@@ -19,3 +19,15 @@ type Session interface {
 	// that can be stored for later access to the provider.
 	Authorize(Provider, Params) (string, error)
 }
+
+// CodeVerifierSession is implemented by sessions that can retain a PKCE code
+// verifier between the authorization request and the token exchange. Gothic
+// sets the verifier before marshaling the session and again before authorizing
+// it, so providers do not need to read the verifier from callback parameters.
+type CodeVerifierSession interface {
+	Session
+	SetCodeVerifier(string)
+}
+
+// PKCESession is an alias for CodeVerifierSession.
+type PKCESession = CodeVerifierSession

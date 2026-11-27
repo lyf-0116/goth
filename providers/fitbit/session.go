@@ -16,6 +16,7 @@ type Session struct {
 	RefreshToken string
 	ExpiresAt    time.Time
 	UserID       string
+	CodeVerifier string `json:"CodeVerifier,omitempty"`
 }
 
 // GetAuthURL will return the URL set by calling the `BeginAuth` function on the
@@ -27,11 +28,20 @@ func (s Session) GetAuthURL() (string, error) {
 	return s.AuthURL, nil
 }
 
+// SetCodeVerifier stores the PKCE code verifier for the token exchange.
+func (s *Session) SetCodeVerifier(codeVerifier string) {
+	s.CodeVerifier = codeVerifier
+}
+
 // Authorize completes the authorization with Fitbit and returns the access
 // token to be stored for future use.
 func (s *Session) Authorize(provider goth.Provider, params goth.Params) (string, error) {
 	p := provider.(*Provider)
-	token, err := p.config.Exchange(oauth2.NoContext, params.Get("code"), oauth2.SetAuthURLParam("code_verifier", params.Get("code_verifier")))
+	var authParams []oauth2.AuthCodeOption
+	if s.CodeVerifier != "" {
+		authParams = append(authParams, oauth2.VerifierOption(s.CodeVerifier))
+	}
+	token, err := p.config.Exchange(oauth2.NoContext, params.Get("code"), authParams...)
 	if err != nil {
 		return "", err
 	}

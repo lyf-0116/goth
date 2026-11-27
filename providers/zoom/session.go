@@ -16,6 +16,7 @@ type Session struct {
 	AccessToken  string
 	RefreshToken string
 	ExpiresAt    time.Time
+	CodeVerifier string `json:"CodeVerifier,omitempty"`
 }
 
 var _ goth.Session = &Session{}
@@ -26,6 +27,11 @@ func (s Session) GetAuthURL() (string, error) {
 		return "", errors.New(goth.NoAuthUrlErrorMessage)
 	}
 	return s.AuthURL, nil
+}
+
+// SetCodeVerifier stores the PKCE code verifier for the token exchange.
+func (s *Session) SetCodeVerifier(codeVerifier string) {
+	s.CodeVerifier = codeVerifier
 }
 
 // Authorize the session with Zoom and return the access token to be stored for future use.
@@ -40,10 +46,8 @@ func (s *Session) Authorize(provider goth.Provider, params goth.Params) (string,
 		authParams = append(authParams, oauth2.SetAuthURLParam("redirect_uri", redirectURL))
 	}
 
-	// set code_verifier if passed as param
-	codeVerifier := params.Get("code_verifier")
-	if codeVerifier != "" {
-		authParams = append(authParams, oauth2.SetAuthURLParam("code_verifier", codeVerifier))
+	if s.CodeVerifier != "" {
+		authParams = append(authParams, oauth2.VerifierOption(s.CodeVerifier))
 	}
 
 	token, err := p.config.Exchange(goth.ContextForClient(p.Client()), params.Get("code"), authParams...)

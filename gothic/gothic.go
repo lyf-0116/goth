@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/gob"
 	"errors"
 	"fmt"
 	"io"
@@ -20,13 +21,34 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/gorilla/sessions"
 	"github.com/markbates/goth"
+	"golang.org/x/oauth2"
 )
 
 // SessionName is the key used to access the session store.
 const SessionName = "_gothic_session"
+
+const (
+	// PKCEVerifierSessionKey is the session value containing the map of state
+	// values to PKCE code verifiers for in-flight authorization requests.
+	PKCEVerifierSessionKey = "_gothic_pkce"
+	// PKCEVerifierCreatedAtSessionKey tracks when each code verifier was
+	// created so expired authorization attempts can be discarded.
+	PKCEVerifierCreatedAtSessionKey = "_gothic_pkce_created_at"
+)
+
+var (
+	// GenerateCodeVerifier creates the PKCE code verifier for an authorization
+	// request. It is a variable so tests and applications can provide their own
+	// generator if necessary.
+	GenerateCodeVerifier = oauth2.GenerateVerifier
+
+	// PKCEVerifierTTL is how long an in-flight PKCE code verifier remains valid.
+	PKCEVerifierTTL = 10 * time.Minute
+)
 
 // Store can/should be set by applications using gothic. The default is a cookie store.
 var Store sessions.Store
@@ -40,6 +62,12 @@ type key int
 const ProviderParamKey key = iota
 
 func init() {
+	// The default gothic store serializes session.Values through gob. Register
+	// the PKCE maps under gothic-specific names so cookie-backed sessions can
+	// round-trip them without conflicting with application registrations.
+	gob.RegisterName("gothic.pkceVerifiers", map[string]string{})
+	gob.RegisterName("gothic.pkceVerifierCreatedAt", map[string]time.Time{})
+
 	key := []byte(os.Getenv("SESSION_SECRET"))
 	keySet = len(key) != 0
 
@@ -128,23 +156,73 @@ func GetAuthURL(res http.ResponseWriter, req *http.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sess, err := provider.BeginAuth(SetState(req))
+
+	state := SetState(req)
+	sess, err := provider.BeginAuth(state)
 	if err != nil {
 		return "", err
 	}
 
-	url, err := sess.GetAuthURL()
+	authURL, err := sess.GetAuthURL()
 	if err != nil {
 		return "", err
 	}
 
-	err = StoreInSession(providerName, sess.Marshal(), req, res)
+	// Only providers that carry an OAuth state parameter take part in PKCE.
+	// This leaves OAuth 1.0a and OpenID providers that do not understand these
+	// extra query parameters untouched.
+	var codeVerifier string
+	authState := state
+	if parsedAuthURL, parseErr := url.Parse(authURL); parseErr == nil && parsedAuthURL.Query().Get("state") != "" {
+		authState = parsedAuthURL.Query().Get("state")
+		codeVerifier = GenerateCodeVerifier()
+
+		query := parsedAuthURL.Query()
+		query.Set("code_challenge", oauth2.S256ChallengeFromVerifier(codeVerifier))
+		query.Set("code_challenge_method", "S256")
+		parsedAuthURL.RawQuery = query.Encode()
+		authURL = parsedAuthURL.String()
+
+		if verifierSession, ok := sess.(goth.CodeVerifierSession); ok {
+			verifierSession.SetCodeVerifier(codeVerifier)
+		}
+	}
+
+	session, err := getSessionFromStore(req)
+	if err != nil {
+		return "", err
+	}
+
+	now := time.Now()
+	purgeExpiredCodeVerifiers(session, now)
+
+	storedKey := providerName
+	if codeVerifier != "" {
+		storedKey = sessionKey(providerName, authState)
+		storeCodeVerifier(session, authState, codeVerifier, now)
+	}
+
+	marshaledSession := sess.Marshal()
+	if err := updateSessionValue(session, storedKey, marshaledSession); err != nil {
+		return "", err
+	}
+
+	// Keep the legacy provider-only key available for callers that used
+	// GetFromSession(providerName, req). Callbacks for a specific state always
+	// resolve the namespaced session instead.
+	if storedKey != providerName {
+		if err := updateSessionValue(session, providerName, marshaledSession); err != nil {
+			return "", err
+		}
+	}
+
+	err = session.Save(req, res)
 
 	if err != nil {
 		return "", err
 	}
 
-	return url, err
+	return authURL, nil
 }
 
 /*
@@ -171,11 +249,30 @@ var CompleteUserAuth = func(res http.ResponseWriter, req *http.Request) (goth.Us
 		return goth.User{}, err
 	}
 
-	value, err := GetFromSession(providerName, req)
+	session, err := getSessionFromStore(req)
 	if err != nil {
 		return goth.User{}, err
 	}
-	defer Logout(res, req)
+	defer func() {
+		_ = session.Save(req, res)
+	}()
+
+	now := time.Now()
+	purgeExpiredCodeVerifiers(session, now)
+
+	state := GetState(req)
+	storedKey := sessionKey(providerName, state)
+	value, err := getSessionValue(session, storedKey)
+	if err != nil {
+		// Backwards compatibility for sessions stored under the legacy
+		// provider-only key, including stateless providers.
+		value, err = getSessionValue(session, providerName)
+		if err != nil {
+			return goth.User{}, err
+		}
+		storedKey = providerName
+	}
+
 	sess, err := provider.UnmarshalSession(value)
 	if err != nil {
 		return goth.User{}, err
@@ -186,16 +283,35 @@ var CompleteUserAuth = func(res http.ResponseWriter, req *http.Request) (goth.Us
 		return goth.User{}, err
 	}
 
+	params := requestParams(req)
+	codeVerifier := ""
+	if state != "" {
+		codeVerifier, err = takeCodeVerifier(session, state, now)
+		if err != nil {
+			return goth.User{}, err
+		}
+
+		// Providers that retain the verifier on their session use it directly
+		// during Exchange. The wrapped params also support providers that
+		// consume code_verifier through the Params interface.
+		if verifierSession, ok := sess.(goth.CodeVerifierSession); ok {
+			verifierSession.SetCodeVerifier(codeVerifier)
+		}
+	}
+	params = codeVerifierParams{Params: params, codeVerifier: codeVerifier}
+
+	defer func() {
+		delete(session.Values, storedKey)
+		deleteCodeVerifier(session, state)
+		if legacyValue, ok := session.Values[providerName].(string); ok && legacyValue == value {
+			delete(session.Values, providerName)
+		}
+	}()
+
 	user, err := provider.FetchUser(sess)
 	if err == nil {
 		// user can be found with existing session data
 		return user, err
-	}
-
-	params := req.URL.Query()
-	if params.Encode() == "" && req.Method == "POST" {
-		req.ParseForm()
-		params = req.Form
 	}
 
 	// get new token and retry fetch
@@ -204,14 +320,148 @@ var CompleteUserAuth = func(res http.ResponseWriter, req *http.Request) (goth.Us
 		return goth.User{}, err
 	}
 
-	err = StoreInSession(providerName, sess.Marshal(), req, res)
-
-	if err != nil {
-		return goth.User{}, err
-	}
-
 	gu, err := provider.FetchUser(sess)
 	return gu, err
+}
+
+type codeVerifierParams struct {
+	goth.Params
+	codeVerifier string
+}
+
+func (p codeVerifierParams) Get(key string) string {
+	if key == "code_verifier" {
+		return p.codeVerifier
+	}
+	return p.Params.Get(key)
+}
+
+func requestParams(req *http.Request) goth.Params {
+	params := req.URL.Query()
+	if params.Encode() == "" && req.Method == http.MethodPost {
+		req.ParseForm()
+		params = req.Form
+	}
+	return params
+}
+
+func sessionKey(providerName, state string) string {
+	if state == "" {
+		return providerName
+	}
+	return providerName + ":" + state
+}
+
+func storeCodeVerifier(session *sessions.Session, state, codeVerifier string, now time.Time) {
+	codeVerifiers := codeVerifierMap(session)
+	codeVerifiers[state] = codeVerifier
+
+	createdAt := codeVerifierCreatedAtMap(session)
+	createdAt[state] = now
+}
+
+func takeCodeVerifier(session *sessions.Session, state string, now time.Time) (string, error) {
+	purgeExpiredCodeVerifiers(session, now)
+
+	codeVerifiers := codeVerifierMap(session)
+	codeVerifier, ok := codeVerifiers[state]
+	if !ok || codeVerifier == "" {
+		return "", fmt.Errorf("code_verifier not found for state %q", state)
+	}
+
+	if err := validateCodeVerifier(codeVerifier); err != nil {
+		deleteCodeVerifier(session, state)
+		return "", err
+	}
+
+	deleteCodeVerifier(session, state)
+	return codeVerifier, nil
+}
+
+func deleteCodeVerifier(session *sessions.Session, state string) {
+	if state == "" {
+		return
+	}
+
+	if codeVerifiers, ok := session.Values[PKCEVerifierSessionKey].(map[string]string); ok {
+		delete(codeVerifiers, state)
+	}
+	if createdAt, ok := session.Values[PKCEVerifierCreatedAtSessionKey].(map[string]time.Time); ok {
+		delete(createdAt, state)
+	}
+}
+
+func purgeExpiredCodeVerifiers(session *sessions.Session, now time.Time) {
+	codeVerifiers, ok := session.Values[PKCEVerifierSessionKey].(map[string]string)
+	if !ok {
+		return
+	}
+
+	createdAt, ok := session.Values[PKCEVerifierCreatedAtSessionKey].(map[string]time.Time)
+	if !ok {
+		return
+	}
+
+	var expiredStates []string
+	for state, created := range createdAt {
+		if PKCEVerifierTTL <= 0 || now.Sub(created) > PKCEVerifierTTL {
+			delete(codeVerifiers, state)
+			delete(createdAt, state)
+			expiredStates = append(expiredStates, state)
+		}
+	}
+
+	for key := range session.Values {
+		keyString, ok := key.(string)
+		if !ok {
+			continue
+		}
+		for _, state := range expiredStates {
+			if strings.HasSuffix(keyString, ":"+state) {
+				delete(session.Values, key)
+				break
+			}
+		}
+	}
+}
+
+func codeVerifierMap(session *sessions.Session) map[string]string {
+	if codeVerifiers, ok := session.Values[PKCEVerifierSessionKey].(map[string]string); ok {
+		return codeVerifiers
+	}
+
+	codeVerifiers := make(map[string]string)
+	session.Values[PKCEVerifierSessionKey] = codeVerifiers
+	return codeVerifiers
+}
+
+func codeVerifierCreatedAtMap(session *sessions.Session) map[string]time.Time {
+	if createdAt, ok := session.Values[PKCEVerifierCreatedAtSessionKey].(map[string]time.Time); ok {
+		return createdAt
+	}
+
+	createdAt := make(map[string]time.Time)
+	session.Values[PKCEVerifierCreatedAtSessionKey] = createdAt
+	return createdAt
+}
+
+func validateCodeVerifier(codeVerifier string) error {
+	if len(codeVerifier) < 43 || len(codeVerifier) > 128 {
+		return fmt.Errorf("invalid code_verifier: length must be between 43 and 128 characters")
+	}
+
+	for _, char := range codeVerifier {
+		switch {
+		case char >= 'a' && char <= 'z':
+		case char >= 'A' && char <= 'Z':
+		case char >= '0' && char <= '9':
+		case char == '-', char == '.', char == '_', char == '~':
+		default:
+			return fmt.Errorf("invalid code_verifier: contains an invalid character")
+		}
+	}
+
+	return nil
 }
 
 // validateState ensures that the state token param from the original
@@ -256,9 +506,28 @@ func GetContextWithProvider(req *http.Request, provider string) *http.Request {
 	return req.WithContext(context.WithValue(req.Context(), ProviderParamKey, provider))
 }
 
+func getSessionFromStore(req *http.Request) (*sessions.Session, error) {
+	session, err := Store.Get(req, SessionName)
+	if err == nil && session != nil {
+		return session, nil
+	}
+
+	session, newErr := Store.New(req, SessionName)
+	if newErr != nil {
+		if err != nil {
+			return nil, err
+		}
+		return nil, newErr
+	}
+	return session, nil
+}
+
 // StoreInSession stores a specified key/value pair in the session.
 func StoreInSession(key string, value string, req *http.Request, res http.ResponseWriter) error {
-	session, _ := Store.New(req, SessionName)
+	session, err := getSessionFromStore(req)
+	if err != nil {
+		return err
+	}
 
 	if err := updateSessionValue(session, key, value); err != nil {
 		return err
@@ -271,6 +540,9 @@ func StoreInSession(key string, value string, req *http.Request, res http.Respon
 // If no value has previously been stored at the specified key, it will return an error.
 func GetFromSession(key string, req *http.Request) (string, error) {
 	session, _ := Store.Get(req, SessionName)
+	if session == nil {
+		return "", errors.New("could not find a matching session for this request")
+	}
 	value, err := getSessionValue(session, key)
 	if err != nil {
 		return "", errors.New("could not find a matching session for this request")
@@ -285,7 +557,12 @@ func getSessionValue(session *sessions.Session, key string) (string, error) {
 		return "", fmt.Errorf("could not find a matching session for this request")
 	}
 
-	rdata := strings.NewReader(value.(string))
+	valueString, ok := value.(string)
+	if !ok {
+		return "", fmt.Errorf("could not find a matching session for this request")
+	}
+
+	rdata := strings.NewReader(valueString)
 	r, err := gzip.NewReader(rdata)
 	if err != nil {
 		return "", err

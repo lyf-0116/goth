@@ -3,6 +3,7 @@ package gothic
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/mux"
@@ -55,9 +56,24 @@ func getProviderName(req *http.Request) (string, error) {
 	// As a fallback, loop over the used providers, if we already have a valid session for any provider (ie. user has already begun authentication with a provider), then return that provider name
 	providers := goth.GetProviders()
 	session, _ := Store.Get(req, SessionName)
+	state := GetState(req)
 	for _, provider := range providers {
 		p := provider.Name()
+		if state != "" {
+			if _, ok := session.Values[p+":"+state].(string); ok {
+				return p, nil
+			}
+		}
 		value := session.Values[p]
+		if value == nil {
+			for key := range session.Values {
+				keyString, ok := key.(string)
+				if ok && strings.HasPrefix(keyString, p+":") {
+					value = session.Values[keyString]
+					break
+				}
+			}
+		}
 		if _, ok := value.(string); ok {
 			return p, nil
 		}
