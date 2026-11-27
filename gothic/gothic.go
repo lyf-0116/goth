@@ -128,23 +128,45 @@ func GetAuthURL(res http.ResponseWriter, req *http.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sess, err := provider.BeginAuth(SetState(req))
+
+	state := ""
+	if goth.ProviderSupportsState(provider) {
+		state = SetState(req)
+		if state == "" {
+			return "", errors.New("state parameter must not be empty")
+		}
+	}
+
+	sess, err := provider.BeginAuth(state)
 	if err != nil {
 		return "", err
 	}
 
-	url, err := sess.GetAuthURL()
+	authURL, err := sess.GetAuthURL()
 	if err != nil {
 		return "", err
 	}
 
-	err = StoreInSession(providerName, sess.Marshal(), req, res)
+	if goth.ProviderSupportsState(provider) {
+		// Fail fast at the start of the flow: if the provider did not echo the
+		// state back into the authorization URL, callback validation could not
+		// bind the response to this session.
+		parsedAuthURL, err := url.Parse(authURL)
+		if err != nil {
+			return "", err
+		}
+		if parsedAuthURL.Query().Get("state") == "" {
+			return "", errors.New("provider did not include the state parameter in the authorization URL")
+		}
+	}
+
+	err = StoreInSession(sessionKey(providerName, state), sess.Marshal(), req, res)
 
 	if err != nil {
 		return "", err
 	}
 
-	return url, err
+	return authURL, err
 }
 
 /*
@@ -171,7 +193,18 @@ var CompleteUserAuth = func(res http.ResponseWriter, req *http.Request) (goth.Us
 		return goth.User{}, err
 	}
 
-	value, err := GetFromSession(providerName, req)
+	state := ""
+	if goth.ProviderSupportsState(provider) {
+		state = GetState(req)
+	}
+
+	value, err := GetFromSession(sessionKey(providerName, state), req)
+	if err != nil {
+		// Backwards compatibility for sessions stored under the legacy,
+		// provider-only key (for example by an older gothic version or by
+		// stateless providers).
+		value, err = GetFromSession(providerName, req)
+	}
 	if err != nil {
 		return goth.User{}, err
 	}
@@ -181,7 +214,7 @@ var CompleteUserAuth = func(res http.ResponseWriter, req *http.Request) (goth.Us
 		return goth.User{}, err
 	}
 
-	err = validateState(req, sess)
+	err = validateState(req, provider, sess)
 	if err != nil {
 		return goth.User{}, err
 	}
@@ -204,7 +237,7 @@ var CompleteUserAuth = func(res http.ResponseWriter, req *http.Request) (goth.Us
 		return goth.User{}, err
 	}
 
-	err = StoreInSession(providerName, sess.Marshal(), req, res)
+	err = StoreInSession(sessionKey(providerName, state), sess.Marshal(), req, res)
 
 	if err != nil {
 		return goth.User{}, err
@@ -214,9 +247,16 @@ var CompleteUserAuth = func(res http.ResponseWriter, req *http.Request) (goth.Us
 	return gu, err
 }
 
-// validateState ensures that the state token param from the original
-// AuthURL matches the one included in the current (callback) request.
-func validateState(req *http.Request, sess goth.Session) error {
+// validateState ensures that the state token from the original AuthURL is
+// present, matches the state included in the current (callback) request, and
+// therefore corresponds to the session that initiated this authorization flow.
+// Providers whose flow does not support state (OAuth 1.0a/OpenID style) are
+// skipped: their request token already binds the callback to the session.
+func validateState(req *http.Request, provider goth.Provider, sess goth.Session) error {
+	if !goth.ProviderSupportsState(provider) {
+		return nil
+	}
+
 	rawAuthURL, err := sess.GetAuthURL()
 	if err != nil {
 		return err
@@ -227,13 +267,33 @@ func validateState(req *http.Request, sess goth.Session) error {
 		return err
 	}
 
-	reqState := GetState(req)
-
 	originalState := authURL.Query().Get("state")
-	if originalState != "" && (originalState != reqState) {
+	if originalState == "" {
+		return errors.New("missing state token in authorization URL")
+	}
+
+	reqState := GetState(req)
+	if reqState == "" {
+		return errors.New("missing state token in callback request")
+	}
+
+	if originalState != reqState {
 		return errors.New("state token mismatch")
 	}
+
 	return nil
+}
+
+// sessionKey namespaces the in-flight authorization session by provider and
+// state so that concurrent authorization flows (for example multiple browser
+// tabs) no longer overwrite each other, and so that a callback can only ever
+// resolve the session that generated its state. Stateless providers pass an
+// empty state and keep using the provider name as the key.
+func sessionKey(providerName, state string) string {
+	if state == "" {
+		return providerName
+	}
+	return providerName + ":" + state
 }
 
 // Logout invalidates a user session.

@@ -75,6 +75,12 @@ func (p *Provider) BeginAuth(state string) (goth.Session, error) {
 	return session, nil
 }
 
+// SupportsState reports that Last.fm's authentication flow does not support
+// the OAuth "state" parameter.
+func (p *Provider) SupportsState() bool {
+	return false
+}
+
 // FetchUser will go to LastFM and access basic information about the user.
 func (p *Provider) FetchUser(session goth.Session) (goth.User, error) {
 	sess := session.(*Session)

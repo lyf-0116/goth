@@ -93,6 +93,12 @@ func (p *Provider) BeginAuth(state string) (goth.Session, error) {
 	return session, err
 }
 
+// SupportsState reports that Twitter uses the OAuth 1.0a request-token flow,
+// which does not support the OAuth "state" parameter.
+func (p *Provider) SupportsState() bool {
+	return false
+}
+
 // FetchUser will go to Twitter and access basic information about the user.
 func (p *Provider) FetchUser(session goth.Session) (goth.User, error) {
 	sess := session.(*Session)

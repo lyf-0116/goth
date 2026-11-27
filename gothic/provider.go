@@ -3,6 +3,7 @@ package gothic
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/mux"
@@ -58,6 +59,16 @@ func getProviderName(req *http.Request) (string, error) {
 	for _, provider := range providers {
 		p := provider.Name()
 		value := session.Values[p]
+		if value == nil {
+			// In-flight sessions are namespaced by provider and state
+			// ("provider:state"); fall back to the provider prefix.
+			for key := range session.Values {
+				if keyString, ok := key.(string); ok && strings.HasPrefix(keyString, p+":") {
+					value = session.Values[keyString]
+					break
+				}
+			}
+		}
 		if _, ok := value.(string); ok {
 			return p, nil
 		}

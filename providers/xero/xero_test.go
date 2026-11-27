@@ -31,6 +31,17 @@ func Test_Implements_Provider(t *testing.T) {
 	a.Implements((*goth.Provider)(nil), xeroProvider())
 }
 
+func Test_SupportsState(t *testing.T) {
+	t.Parallel()
+	a := assert.New(t)
+
+	var p goth.Provider = xeroProvider()
+	stateless, ok := p.(goth.StatelessProvider)
+	a.True(ok)
+	a.False(stateless.SupportsState())
+	a.False(goth.ProviderSupportsState(p))
+}
+
 func Test_BeginAuth(t *testing.T) {
 	t.Parallel()
 	a := assert.New(t)

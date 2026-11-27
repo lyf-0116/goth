@@ -70,6 +70,12 @@ func (p *Provider) BeginAuth(state string) (goth.Session, error) {
 	return s, err
 }
 
+// SupportsState reports that Steam uses the OpenID 2.0 flow, which does not
+// support the OAuth "state" parameter.
+func (p *Provider) SupportsState() bool {
+	return false
+}
+
 // getAuthURL is an internal function to build the correct
 // authentication url to redirect the user to Steam.
 func (p *Provider) getAuthURL() (*url.URL, error) {

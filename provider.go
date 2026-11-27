@@ -22,6 +22,32 @@ type Provider interface {
 	RefreshTokenAvailable() bool                             // Refresh token is provided by auth provider or not
 }
 
+// StatelessProvider is an optional interface implemented by providers whose
+// authorization flow does not support the OAuth 2.0 "state" parameter, for
+// example OAuth 1.0a providers (which bind the request token instead) or
+// OpenID 2.0 providers. Providers that do not implement this interface are
+// considered stateful: gothic requires a non-empty state on the authorization
+// URL and validates the state returned by the callback against the session
+// that initiated the flow.
+type StatelessProvider interface {
+	Provider
+
+	// SupportsState reports whether the provider carries an OAuth "state"
+	// parameter through its authorization flow. Returning false opts the
+	// provider out of state generation and validation.
+	SupportsState() bool
+}
+
+// ProviderSupportsState reports whether the given provider participates in
+// OAuth state validation. A provider is assumed to support state unless it
+// explicitly implements StatelessProvider and opts out.
+func ProviderSupportsState(provider Provider) bool {
+	if sp, ok := provider.(StatelessProvider); ok {
+		return sp.SupportsState()
+	}
+	return true
+}
+
 const NoAuthUrlErrorMessage = "an AuthURL has not been set"
 
 // Providers is the list of known/available providers.
