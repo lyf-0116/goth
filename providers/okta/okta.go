@@ -69,9 +69,9 @@ func (p *Provider) Debug(debug bool) {}
 
 // BeginAuth asks okta for an authentication end-point.
 func (p *Provider) BeginAuth(state string) (goth.Session, error) {
-	return &Session{
-		AuthURL: p.config.AuthCodeURL(state),
-	}, nil
+	session := &Session{}
+	session.AuthURL = p.config.AuthCodeURL(state)
+	return session, nil
 }
 
 // FetchUser will go to okta and access basic information about the user.

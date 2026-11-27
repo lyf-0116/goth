@@ -73,9 +73,8 @@ func (p *Provider) BeginAuth(state string) (goth.Session, error) {
 	params.Add("agentid", p.AgentID)
 	params.Add("state", state)
 	params.Add("redirect_uri", p.CallbackURL)
-	session := &Session{
-		AuthURL: fmt.Sprintf("%s?%s", p.authURL, params.Encode()),
-	}
+	session := &Session{}
+	session.AuthURL = fmt.Sprintf("%s?%s", p.authURL, params.Encode())
 	return session, nil
 }
 

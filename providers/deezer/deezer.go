@@ -60,14 +60,19 @@ func (p *Provider) Client() *http.Client {
 	return goth.HTTPClientWithFallBack(p.HTTPClient)
 }
 
+// OAuth2Config returns the OAuth2 configuration used by the provider session.
+func (p *Provider) OAuth2Config() *oauth2.Config {
+	return p.config
+}
+
 // Debug is a no-op for the deezer package.
 func (p *Provider) Debug(debug bool) {}
 
 // BeginAuth asks Deezer for an authentication end-point.
 func (p *Provider) BeginAuth(state string) (goth.Session, error) {
-	return &Session{
-		AuthURL: p.config.AuthCodeURL(state),
-	}, nil
+	session := &Session{}
+	session.AuthURL = p.config.AuthCodeURL(state)
+	return session, nil
 }
 
 // FetchUser goes to Deezer to access basic information about the user.

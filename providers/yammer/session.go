@@ -2,7 +2,6 @@ package yammer
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,19 +13,10 @@ import (
 
 // Session stores data during the auth process with Yammer.
 type Session struct {
-	AuthURL     string
-	AccessToken string
+	goth.SessionBase[goth.AuthAccessSessionFields]
 }
 
 var _ goth.Session = &Session{}
-
-// GetAuthURL will return the URL set by calling the `BeginAuth` function on the Yammer provider.
-func (s Session) GetAuthURL() (string, error) {
-	if s.AuthURL == "" {
-		return "", errors.New(goth.NoAuthUrlErrorMessage)
-	}
-	return s.AuthURL, nil
-}
 
 // Authorize the session with Yammer and return the access token to be stored for future use.
 func (s *Session) Authorize(provider goth.Provider, params goth.Params) (string, error) {
@@ -46,17 +36,7 @@ func (s *Session) Authorize(provider goth.Provider, params goth.Params) (string,
 	}
 	token := autData["access_token"]["token"].(string)
 	s.AccessToken = token
-	return token, err
-}
-
-// Marshal the session into a string
-func (s Session) Marshal() string {
-	b, _ := json.Marshal(s)
-	return string(b)
-}
-
-func (s Session) String() string {
-	return s.Marshal()
+	return token, nil
 }
 
 // Custom implementation for yammer to get access token and user data
@@ -103,7 +83,7 @@ func CondVal(v string) []string {
 
 // UnmarshalSession wil unmarshal a JSON string into a session.
 func (p *Provider) UnmarshalSession(data string) (goth.Session, error) {
-	s := &Session{}
-	err := json.NewDecoder(strings.NewReader(data)).Decode(s)
-	return s, err
+	session := &Session{}
+	err := goth.UnmarshalSession(data, session)
+	return session, err
 }

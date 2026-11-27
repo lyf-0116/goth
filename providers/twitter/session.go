@@ -11,9 +11,9 @@ import (
 
 // Session stores data during the auth process with Twitter.
 type Session struct {
-	AuthURL      string
-	AccessToken  *oauth.AccessToken
-	RequestToken *oauth.RequestToken
+	AuthURL      string              `json:"AuthURL"`
+	AccessToken  *oauth.AccessToken  `json:"AccessToken"`
+	RequestToken *oauth.RequestToken `json:"RequestToken"`
 }
 
 // GetAuthURL will return the URL set by calling the `BeginAuth` function on the Twitter provider.

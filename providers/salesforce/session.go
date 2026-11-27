@@ -2,10 +2,9 @@ package salesforce
 
 import (
 	"encoding/json"
-	"errors"
-	"strings"
 
 	"github.com/markbates/goth"
+	"golang.org/x/oauth2"
 )
 
 // Session stores data during the auth process with Salesforce.
@@ -19,44 +18,42 @@ import (
 // Under Selected OAuth Scopes, ensure that "Perform requests on your behalf at any time" is selected. You must include this even if you already chose "Full access".
 // Save, then try your OAuth flow again. It takes a short while for the update to propagate.
 type Session struct {
-	AuthURL      string
-	AccessToken  string
-	RefreshToken string
-	ID           string // Required to get the user info from sales force
+	goth.SessionBase[goth.AuthRefreshSessionFields]
+	ID string // Required to get the user info from sales force
 }
 
 var _ goth.Session = &Session{}
 
-// GetAuthURL will return the URL set by calling the `BeginAuth` function on the Salesforce provider.
-func (s Session) GetAuthURL() (string, error) {
-	if s.AuthURL == "" {
-		return "", errors.New(goth.NoAuthUrlErrorMessage)
-	}
-	return s.AuthURL, nil
+// OAuth2Config returns the OAuth2 configuration used by the provider session.
+func (p *Provider) OAuth2Config() *oauth2.Config {
+	return p.config
 }
 
 // Authorize the session with Salesforce and return the access token to be stored for future use.
 func (s *Session) Authorize(provider goth.Provider, params goth.Params) (string, error) {
 	p := provider.(*Provider)
 	token, err := p.config.Exchange(goth.ContextForClient(p.Client()), params.Get("code"))
-
 	if err != nil {
 		return "", err
 	}
 
 	if !token.Valid() {
-		return "", errors.New("Invalid token received from provider")
+		return "", goth.ErrInvalidToken
 	}
 
-	s.AccessToken = token.AccessToken
-	s.RefreshToken = token.RefreshToken
+	s.SetToken(token)
 	s.ID = token.Extra("id").(string) // Required to get the user info from sales force
-	return token.AccessToken, err
+	return token.AccessToken, nil
 }
 
-// Marshal the session into a string
 func (s Session) Marshal() string {
-	b, _ := json.Marshal(s)
+	value := struct {
+		AuthURL      string `json:"AuthURL"`
+		AccessToken  string `json:"AccessToken"`
+		RefreshToken string `json:"RefreshToken"`
+		ID           string `json:"ID"`
+	}{s.AuthURL, s.AccessToken, s.RefreshToken, s.ID}
+	b, _ := json.Marshal(value)
 	return string(b)
 }
 
@@ -66,7 +63,7 @@ func (s Session) String() string {
 
 // UnmarshalSession wil unmarshal a JSON string into a session.
 func (p *Provider) UnmarshalSession(data string) (goth.Session, error) {
-	s := &Session{}
-	err := json.NewDecoder(strings.NewReader(data)).Decode(s)
-	return s, err
+	session := &Session{}
+	err := goth.UnmarshalSession(data, session)
+	return session, err
 }

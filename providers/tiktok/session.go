@@ -2,7 +2,6 @@ package tiktok
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -13,21 +12,12 @@ import (
 
 // Session stores data during the auth process with TikTok
 type Session struct {
-	AuthURL          string
-	AccessToken      string
-	ExpiresAt        time.Time
+	goth.SessionBase[goth.FullSessionFields]
 	OpenID           string
-	RefreshToken     string
 	RefreshExpiresAt time.Time
 }
 
-// GetAuthURL will return the URL set by calling the `BeginAuth` function on the TikTok provider.
-func (s Session) GetAuthURL() (string, error) {
-	if s.AuthURL == "" {
-		return "", errors.New(goth.NoAuthUrlErrorMessage)
-	}
-	return s.AuthURL, nil
-}
+var _ goth.Session = &Session{}
 
 // Authorize the session with TikTok and return the access token to be stored for future use. Note that
 // we call the endpoints directly vs calling *oauth2.Config.Exchange() due to inconsistent TikTok param names.
@@ -93,12 +83,26 @@ func (s *Session) Authorize(provider goth.Provider, params goth.Params) (string,
 	return s.AccessToken, nil
 }
 
-// Marshal the session into a string
 func (s Session) Marshal() string {
-	b, _ := json.Marshal(s)
+	value := struct {
+		AuthURL          string    `json:"AuthURL"`
+		AccessToken      string    `json:"AccessToken"`
+		ExpiresAt        time.Time `json:"ExpiresAt"`
+		OpenID           string    `json:"OpenID"`
+		RefreshToken     string    `json:"RefreshToken"`
+		RefreshExpiresAt time.Time `json:"RefreshExpiresAt"`
+	}{s.AuthURL, s.AccessToken, s.ExpiresAt, s.OpenID, s.RefreshToken, s.RefreshExpiresAt}
+	b, _ := json.Marshal(value)
 	return string(b)
 }
 
 func (s Session) String() string {
 	return s.Marshal()
+}
+
+// UnmarshalSession will unmarshal a JSON string into a session.
+func (p *Provider) UnmarshalSession(data string) (goth.Session, error) {
+	session := &Session{}
+	err := goth.UnmarshalSession(data, session)
+	return session, err
 }

@@ -57,6 +57,11 @@ func (p *Provider) Client() *http.Client {
 	return goth.HTTPClientWithFallBack(p.HTTPClient)
 }
 
+// OAuth2Config returns the OAuth2 configuration used by the provider session.
+func (p *Provider) OAuth2Config() *oauth2.Config {
+	return p.config
+}
+
 // Debug is a no-op for the battlenet package.
 func (p *Provider) Debug(debug bool) {}
 

@@ -41,6 +41,11 @@ func (p *Provider) Client() *http.Client {
 	return goth.HTTPClientWithFallBack(p.HTTPClient)
 }
 
+// OAuth2Config returns the OAuth2 configuration used by the provider session.
+func (p *Provider) OAuth2Config() *oauth2.Config {
+	return p.config
+}
+
 // FetchUser will go to navercom and access basic information about the user.
 func (p *Provider) FetchUser(session goth.Session) (goth.User, error) {
 	sess := session.(*Session)

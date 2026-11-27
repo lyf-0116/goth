@@ -12,10 +12,10 @@ import (
 
 // Session stores data during the auth process with Xero.
 type Session struct {
-	AuthURL            string
-	AccessToken        *oauth.AccessToken
-	RequestToken       *oauth.RequestToken
-	AccessTokenExpires time.Time
+	AuthURL            string              `json:"AuthURL"`
+	AccessToken        *oauth.AccessToken  `json:"AccessToken"`
+	RequestToken       *oauth.RequestToken `json:"RequestToken"`
+	AccessTokenExpires time.Time           `json:"AccessTokenExpires"`
 }
 
 // GetAuthURL will return the URL set by calling the `BeginAuth` function on the Xero provider.

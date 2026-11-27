@@ -67,9 +67,8 @@ func (p *Provider) Debug(debug bool) {}
 // BeginAuth asks Google for an authentication endpoint.
 func (p *Provider) BeginAuth(state string) (goth.Session, error) {
 	url := p.config.AuthCodeURL(state, p.authCodeOptions...)
-	session := &Session{
-		AuthURL: url,
-	}
+	session := &Session{}
+	session.AuthURL = url
 	return session, nil
 }
 

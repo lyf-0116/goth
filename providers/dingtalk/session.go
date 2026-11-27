@@ -14,21 +14,12 @@ import (
 
 // Session stores data during the auth process with DingTalk.
 type Session struct {
-	AuthURL        string
-	AccessToken    string
-	RefreshToken   string
-	ExpiresAt      time.Time
+	goth.SessionBase[goth.FullSessionFields]
 	CorpID         string // Corporate ID of the authenticated user
 	ExpectedCorpID string // Expected Corporate ID for validation
 }
 
-// GetAuthURL will return the URL set by calling the `BeginAuth` function on the DingTalk provider.
-func (s Session) GetAuthURL() (string, error) {
-	if s.AuthURL == "" {
-		return "", errors.New(goth.NoAuthUrlErrorMessage)
-	}
-	return s.AuthURL, nil
-}
+var _ goth.Session = &Session{}
 
 // Authorize the session with DingTalk and return the access token to be stored for future use.
 func (s *Session) Authorize(provider goth.Provider, params goth.Params) (string, error) {
@@ -121,7 +112,6 @@ func (s *Session) Authorize(provider goth.Provider, params goth.Params) (string,
 	return s.AccessToken, nil
 }
 
-// Marshal the session into a string
 func (s Session) Marshal() string {
 	b, _ := json.Marshal(s)
 	return string(b)
@@ -133,7 +123,7 @@ func (s Session) String() string {
 
 // UnmarshalSession will unmarshal a JSON string into a session.
 func (p *Provider) UnmarshalSession(data string) (goth.Session, error) {
-	sess := &Session{}
-	err := json.NewDecoder(strings.NewReader(data)).Decode(sess)
-	return sess, err
+	session := &Session{}
+	err := goth.UnmarshalSession(data, session)
+	return session, err
 }

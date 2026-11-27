@@ -64,9 +64,8 @@ func (p *Provider) Client() *http.Client {
 // BeginAuth asks VK for an authentication end-point.
 func (p *Provider) BeginAuth(state string) (goth.Session, error) {
 	url := p.config.AuthCodeURL(state)
-	session := &Session{
-		AuthURL: url,
-	}
+	session := &Session{}
+	session.AuthURL = url
 
 	return session, nil
 }

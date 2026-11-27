@@ -68,9 +68,8 @@ func (p *Provider) BeginAuth(state string) (goth.Session, error) {
 	urlParams.Add("api_key", p.ClientKey)
 	urlParams.Add("cb", p.CallbackURL)
 
-	session := &Session{
-		AuthURL: authURL + "?" + urlParams.Encode(),
-	}
+	session := &Session{}
+	session.AuthURL = authURL + "?" + urlParams.Encode()
 
 	return session, nil
 }

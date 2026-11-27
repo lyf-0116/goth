@@ -160,10 +160,9 @@ func (p *Provider) BeginAuth(state string) (goth.Session, error) {
 	}
 
 	p.logDebug("Authorization URL with consent prompt: %s", url)
-	session := &Session{
-		AuthURL:        url,
-		ExpectedCorpID: p.expectedCorpID,
-	}
+	session := &Session{}
+	session.AuthURL = url
+	session.ExpectedCorpID = p.expectedCorpID
 	return session, nil
 }
 

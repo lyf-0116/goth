@@ -121,9 +121,9 @@ func (p *Provider) Debug(debug bool) {}
 func (p *Provider) BeginAuth(state string) (goth.Session, error) {
 	authURL := p.config.AuthCodeURL(state)
 
-	return &Session{
-		AuthURL: authURL,
-	}, nil
+	session := &Session{}
+	session.AuthURL = authURL
+	return session, nil
 }
 
 // FetchUser will go to AzureAD and access basic information about the user.

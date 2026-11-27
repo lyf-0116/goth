@@ -62,6 +62,11 @@ func (p *Provider) Client() *http.Client {
 	return goth.HTTPClientWithFallBack(p.httpClient)
 }
 
+// OAuth2Config returns the OAuth2 configuration used by the provider session.
+func (p *Provider) OAuth2Config() *oauth2.Config {
+	return p.oauthConfig
+}
+
 // BeginAuth asks MAILRU for an authentication end-point.
 func (p *Provider) BeginAuth(state string) (goth.Session, error) {
 	return &Session{

@@ -71,9 +71,9 @@ func (p *Provider) Debug(debug bool) {}
 
 // BeginAuth asks line.me for an authentication end-point.
 func (p *Provider) BeginAuth(state string) (goth.Session, error) {
-	return &Session{
-		AuthURL: p.config.AuthCodeURL(state, p.authCodeOptions...),
-	}, nil
+	session := &Session{}
+	session.AuthURL = p.config.AuthCodeURL(state, p.authCodeOptions...)
+	return session, nil
 }
 
 // FetchUser will go to line.me and access basic information about the user.

@@ -38,6 +38,11 @@ func (p Provider) Client() *http.Client {
 	return goth.HTTPClientWithFallBack(p.HTTPClient)
 }
 
+// OAuth2Config returns the OAuth2 configuration used by the provider session.
+func (p Provider) OAuth2Config() *oauth2.Config {
+	return p.config
+}
+
 func (p Provider) Name() string {
 	return p.providerName
 }
@@ -51,17 +56,6 @@ func (p Provider) BeginAuth(state string) (goth.Session, error) {
 	return &Session{
 		AuthURL: url,
 	}, nil
-}
-
-func (p Provider) UnmarshalSession(s string) (goth.Session, error) {
-	var sess Session
-	err := json.Unmarshal([]byte(s), &sess)
-
-	if err != nil {
-		return nil, err
-	}
-
-	return &sess, nil
 }
 
 // classLinkUser contains all relevant fields from the ClassLink response

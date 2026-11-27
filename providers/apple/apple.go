@@ -110,9 +110,9 @@ func (p Provider) BeginAuth(state string) (goth.Session, error) {
 			authURL = u.String()
 		}
 	}
-	return &Session{
-		AuthURL: authURL,
-	}, nil
+	session := &Session{}
+	session.AuthURL = authURL
+	return session, nil
 }
 
 func (Provider) UnmarshalSession(data string) (goth.Session, error) {

@@ -84,15 +84,19 @@ func (p *Provider) Client() *http.Client {
 	return goth.HTTPClientWithFallBack(p.HTTPClient)
 }
 
+// OAuth2Config returns the OAuth2 configuration used by the provider session.
+func (p *Provider) OAuth2Config() *oauth2.Config {
+	return p.config
+}
+
 // Debug is a no-op for the github package.
 func (p *Provider) Debug(debug bool) {}
 
 // BeginAuth asks Github for an authentication end-point.
 func (p *Provider) BeginAuth(state string) (goth.Session, error) {
 	url := p.config.AuthCodeURL(state)
-	session := &Session{
-		AuthURL: url,
-	}
+	session := &Session{}
+	session.AuthURL = url
 	return session, nil
 }
 

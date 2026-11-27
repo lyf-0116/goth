@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/lestrrat-go/jwx/jwk"
@@ -28,23 +27,17 @@ type ID struct {
 }
 
 type Session struct {
-	AuthURL      string
-	AccessToken  string
-	RefreshToken string
-	ExpiresAt    time.Time
+	goth.SessionBase[goth.FullSessionFields]
 	ID
-}
-
-func (s Session) GetAuthURL() (string, error) {
-	if s.AuthURL == "" {
-		return "", errors.New(goth.NoAuthUrlErrorMessage)
-	}
-	return s.AuthURL, nil
 }
 
 func (s Session) Marshal() string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+func (s Session) String() string {
+	return s.Marshal()
 }
 
 type IDTokenClaims struct {
@@ -72,9 +65,7 @@ func (s *Session) Authorize(provider goth.Provider, params goth.Params) (string,
 		return "", errors.New("invalid token received from provider")
 	}
 
-	s.AccessToken = token.AccessToken
-	s.RefreshToken = token.RefreshToken
-	s.ExpiresAt = token.Expiry
+	s.SetToken(token)
 
 	if idToken := token.Extra("id_token"); idToken != nil {
 		idToken, err := jwt.ParseWithClaims(idToken.(string), &IDTokenClaims{}, func(t *jwt.Token) (interface{}, error) {
@@ -122,10 +113,6 @@ func (s *Session) Authorize(provider goth.Provider, params goth.Params) (string,
 	}
 
 	return token.AccessToken, err
-}
-
-func (s Session) String() string {
-	return s.Marshal()
 }
 
 // BoolString is a type that can be unmarshalled from a JSON field that can be either a boolean or a string.

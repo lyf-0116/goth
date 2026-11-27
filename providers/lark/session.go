@@ -12,11 +12,11 @@ import (
 )
 
 type Session struct {
-	AuthURL               string
-	AccessToken           string
-	RefreshToken          string
-	ExpiresAt             time.Time
-	RefreshTokenExpiresAt time.Time
+	AuthURL               string    `json:"AuthURL"`
+	AccessToken           string    `json:"AccessToken"`
+	RefreshToken          string    `json:"RefreshToken"`
+	ExpiresAt             time.Time `json:"ExpiresAt"`
+	RefreshTokenExpiresAt time.Time `json:"RefreshTokenExpiresAt"`
 }
 
 func (s *Session) GetAuthURL() (string, error) {

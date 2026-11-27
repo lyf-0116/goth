@@ -93,9 +93,9 @@ func (p *Provider) BeginAuth(state string) (goth.Session, error) {
 		buf.WriteByte('?')
 	}
 	buf.WriteString(v.Encode())
-	return &Session{
-		AuthURL: buf.String(),
-	}, nil
+	session := &Session{}
+	session.AuthURL = buf.String()
+	return session, nil
 }
 
 // FetchUser will go to TikTok and access basic information about the user.
@@ -251,13 +251,6 @@ func (p *Provider) RefreshToken(refreshToken string) (*oauth2.Token, error) {
 // RefreshTokenAvailable refresh token
 func (p *Provider) RefreshTokenAvailable() bool {
 	return true
-}
-
-// UnmarshalSession will unmarshal a JSON string into a session.
-func (p *Provider) UnmarshalSession(data string) (goth.Session, error) {
-	s := &Session{}
-	err := json.NewDecoder(strings.NewReader(data)).Decode(s)
-	return s, err
 }
 
 func handleErrorResponse(data []byte) error {

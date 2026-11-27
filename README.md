@@ -106,6 +106,26 @@ Now open up your browser and go to [http://localhost:3000](http://localhost:3000
 
 To actually use the different providers, please make sure you set environment variables. Example given in the examples/main.go file
 
+## Writing Providers
+
+Standard OAuth2 providers can reuse the session fields and methods in `goth.SessionBase`.
+The field-set type argument declares which token fields the provider persists:
+
+```go
+type Session = goth.SessionBase[goth.FullSessionFields]
+```
+
+Use `AuthAccessSessionFields` for providers without refresh tokens or expiry,
+`AuthExpirySessionFields` for providers without refresh tokens, and
+`AuthRefreshSessionFields` for providers without token expiry. Providers also
+implement `OAuth2Config() *oauth2.Config`; credentials-in-body token endpoints
+are declared with `AuthStyle: oauth2.AuthStyleInParams`.
+
+Providers with a non-standard token exchange keep an `Authorize` method and use
+`SessionBase.SetToken` to copy the common fields. Additional session fields are
+declared alongside the embedded base. Missing JSON fields decode as zero values,
+so sessions stored by older Goth versions remain readable.
+
 ## Security Notes
 
 By default, gothic uses a `CookieStore` from the `gorilla/sessions` package to store session data.

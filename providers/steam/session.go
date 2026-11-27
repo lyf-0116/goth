@@ -14,10 +14,10 @@ import (
 
 // Session stores data during the auth process with Steam.
 type Session struct {
-	AuthURL       string
-	CallbackURL   string
-	SteamID       string
-	ResponseNonce string
+	AuthURL       string `json:"AuthURL"`
+	CallbackURL   string `json:"CallbackURL"`
+	SteamID       string `json:"SteamID"`
+	ResponseNonce string `json:"ResponseNonce"`
 }
 
 // GetAuthURL will return the URL set by calling the `BeginAuth` function on the Steam provider.

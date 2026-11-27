@@ -85,9 +85,8 @@ func (p *Provider) BeginAuth(state string) (goth.Session, error) {
 	params.Add("state", state)
 	params.Add("scope", ScopeSnsapiLogin)
 	params.Add("redirect_uri", p.RedirectURL)
-	session := &Session{
-		AuthURL: fmt.Sprintf("%s?%s", p.AuthURL, params.Encode()),
-	}
+	session := &Session{}
+	session.AuthURL = fmt.Sprintf("%s?%s", p.AuthURL, params.Encode())
 	return session, nil
 }
 

@@ -78,9 +78,9 @@ func (p *Provider) Debug(debug bool) {}
 
 // BeginAuth asks Shopify for an authentication end-point.
 func (p *Provider) BeginAuth(state string) (goth.Session, error) {
-	return &Session{
-		AuthURL: p.config.AuthCodeURL(state),
-	}, nil
+	session := &Session{}
+	session.AuthURL = p.config.AuthCodeURL(state)
+	return session, nil
 }
 
 // RefreshTokenAvailable refresh token is provided by auth provider or not

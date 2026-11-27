@@ -30,8 +30,6 @@ func New(clientKey, secret, callbackURL string, scopes ...string) *Provider {
 		CallbackURL:  callbackURL,
 		providerName: "meetup",
 	}
-	// register this meetup.com provider as broken for oauth2 RetrieveToken
-	oauth2.RegisterBrokenAuthHeaderProvider(tokenURL)
 	p.config = newConfig(p, scopes)
 	return p
 }
@@ -58,6 +56,11 @@ func (p *Provider) SetName(name string) {
 
 func (p *Provider) Client() *http.Client {
 	return goth.HTTPClientWithFallBack(p.HTTPClient)
+}
+
+// OAuth2Config returns the OAuth2 configuration used by the provider session.
+func (p *Provider) OAuth2Config() *oauth2.Config {
+	return p.config
 }
 
 // Debug is a no-op for the meetup package.
@@ -123,8 +126,9 @@ func newConfig(provider *Provider, scopes []string) *oauth2.Config {
 		ClientSecret: provider.Secret,
 		RedirectURL:  provider.CallbackURL,
 		Endpoint: oauth2.Endpoint{
-			AuthURL:  authURL,
-			TokenURL: tokenURL,
+			AuthURL:   authURL,
+			TokenURL:  tokenURL,
+			AuthStyle: oauth2.AuthStyleInParams,
 		},
 		Scopes: []string{},
 	}

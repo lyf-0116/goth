@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"os"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/markbates/goth"
+	"golang.org/x/oauth2"
 )
 
 const (
@@ -21,21 +21,16 @@ const (
 
 // Session stores data during the auth process with Shopify.
 type Session struct {
-	AuthURL     string
-	AccessToken string
-	Hostname    string
-	HMAC        string
-	ExpiresAt   time.Time
+	goth.SessionBase[goth.AuthExpirySessionFields]
+	Hostname string
+	HMAC     string
 }
 
 var _ goth.Session = &Session{}
 
-// GetAuthURL will return the URL set by calling the `BeginAuth` function on the Shopify provider.
-func (s Session) GetAuthURL() (string, error) {
-	if s.AuthURL == "" {
-		return "", errors.New(goth.NoAuthUrlErrorMessage)
-	}
-	return s.AuthURL, nil
+// OAuth2Config returns the OAuth2 configuration used by the provider session.
+func (p *Provider) OAuth2Config() *oauth2.Config {
+	return p.config
 }
 
 // Authorize the session with Shopify and return the access token to be stored for future use.
@@ -75,19 +70,25 @@ func (s *Session) Authorize(provider goth.Provider, params goth.Params) (string,
 
 	// Ensure it's valid.
 	if !token.Valid() {
-		return "", errors.New("Invalid token received from provider")
+		return "", goth.ErrInvalidToken
 	}
 
-	s.AccessToken = token.AccessToken
+	s.SetToken(token)
 	s.Hostname = params.Get("hostname")
 	s.HMAC = params.Get("hmac")
 
-	return token.AccessToken, err
+	return token.AccessToken, nil
 }
 
-// Marshal the session into a string
 func (s Session) Marshal() string {
-	b, _ := json.Marshal(s)
+	value := struct {
+		AuthURL     string    `json:"AuthURL"`
+		AccessToken string    `json:"AccessToken"`
+		Hostname    string    `json:"Hostname"`
+		HMAC        string    `json:"HMAC"`
+		ExpiresAt   time.Time `json:"ExpiresAt"`
+	}{s.AuthURL, s.AccessToken, s.Hostname, s.HMAC, s.ExpiresAt}
+	b, _ := json.Marshal(value)
 	return string(b)
 }
 
@@ -97,7 +98,7 @@ func (s Session) String() string {
 
 // UnmarshalSession wil unmarshal a JSON string into a session.
 func (p *Provider) UnmarshalSession(data string) (goth.Session, error) {
-	s := &Session{}
-	err := json.NewDecoder(strings.NewReader(data)).Decode(s)
-	return s, err
+	session := &Session{}
+	err := goth.UnmarshalSession(data, session)
+	return session, err
 }

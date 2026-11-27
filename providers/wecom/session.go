@@ -2,26 +2,17 @@ package wecom
 
 import (
 	"encoding/json"
-	"errors"
-	"strings"
 
 	"github.com/markbates/goth"
 )
 
 // Session stores data during the auth process with WeCom.
 type Session struct {
-	AuthURL     string
-	AccessToken string
-	UserID      string
+	goth.SessionBase[goth.AuthAccessSessionFields]
+	UserID string
 }
 
-// GetAuthURL will return the URL set by calling the `BeginAuth` function on the WeCom provider.
-func (s Session) GetAuthURL() (string, error) {
-	if s.AuthURL == "" {
-		return "", errors.New(goth.NoAuthUrlErrorMessage)
-	}
-	return s.AuthURL, nil
-}
+var _ goth.Session = &Session{}
 
 // Authorize the session with WeCom and return the access token to be stored for future use.
 func (s *Session) Authorize(provider goth.Provider, params goth.Params) (string, error) {
@@ -41,15 +32,23 @@ func (s *Session) Authorize(provider goth.Provider, params goth.Params) (string,
 	return s.AccessToken, nil
 }
 
-// Marshal the session into a string
 func (s Session) Marshal() string {
-	b, _ := json.Marshal(s)
+	value := struct {
+		AuthURL     string `json:"AuthURL"`
+		AccessToken string `json:"AccessToken"`
+		UserID      string `json:"UserID"`
+	}{s.AuthURL, s.AccessToken, s.UserID}
+	b, _ := json.Marshal(value)
 	return string(b)
+}
+
+func (s Session) String() string {
+	return s.Marshal()
 }
 
 // UnmarshalSession will unmarshal a JSON string into a session.
 func (p *Provider) UnmarshalSession(data string) (goth.Session, error) {
-	sess := &Session{}
-	err := json.NewDecoder(strings.NewReader(data)).Decode(sess)
-	return sess, err
+	session := &Session{}
+	err := goth.UnmarshalSession(data, session)
+	return session, err
 }
